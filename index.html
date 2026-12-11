@@ -283,6 +283,10 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .vfs{position:fixed;inset:0;z-index:9000;background:#000;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .38s ease}
 .vfs.show{opacity:1;visibility:visible;pointer-events:auto}
 .vfs video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+.vfs-load{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:8;display:none;flex-direction:column;align-items:center;gap:12px;
+  font-size:13px;letter-spacing:1px;color:#cfe5ff;pointer-events:none;text-shadow:0 1px 8px rgba(0,0,0,.9)}
+.vfs.loading .vfs-load{display:flex}
+.vfs-load i{width:36px;height:36px;border-radius:50%;border:2px solid rgba(63,208,255,.3);border-top-color:#3fd0ff;animation:rot 1s linear infinite}
 .vfs-top{position:absolute;top:0;left:0;right:0;z-index:6;display:flex;align-items:center;justify-content:space-between;gap:10px;
   padding:calc(12px + env(safe-area-inset-top)) 14px 12px;background:linear-gradient(180deg,rgba(0,0,0,.68),transparent);transition:.3s}
 .vfs-badge{font-size:12px;padding:5px 10px;border-radius:14px;background:rgba(5,15,40,.6);border:1px solid rgba(96,170,255,.55);color:#cfe6ff;backdrop-filter:blur(6px)}
@@ -508,7 +512,9 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
 <!-- 溯源视频全屏层：播完才出现「重播 / 跳过 / 继续开箱」 -->
 <div class="vfs show" id="vfs">
-  <video id="vfsVideo" playsinline webkit-playsinline x5-playsinline x5-video-player-type="h5-page" preload="auto"></video>
+  <video id="vfsVideo" playsinline webkit-playsinline x5-playsinline x5-video-player-type="h5-page" preload="auto" poster="trace-poster.jpg"></video>
+
+  <div class="vfs-load"><i></i><span id="vfsLoadTxt">正在加载视频…</span></div>
 
   <div class="vfs-top">
     <span class="vfs-badge">数字档案 <b>DN-2612</b> · 产地溯源</span>
@@ -700,10 +706,32 @@ function vfUI(){
 }
 function vfSay(m){vfTip.textContent=m;vfTip.classList.add('on');clearTimeout(vfTipT);vfTipT=setTimeout(()=>vfTip.classList.remove('on'),2000)}
 function vfShowUI(){vfs.classList.remove('hideui');clearTimeout(vfUiT);vfUiT=setTimeout(()=>{if(!vfV.paused&&!vfs.classList.contains('ended'))vfs.classList.add('hideui')},3200)}
+let vfStarting=false;
+function vfPlayFail(){
+  // iOS 兜底：先静音起播（静音自动播放是允许的），成功后再尝试打开声音
+  vfV.muted=true;
+  const p2=vfV.play();
+  if(!p2||!p2.then){vfPlayDead();return}
+  p2.then(()=>{
+    vfStarting=false;vfs.classList.remove('loading');
+    setTimeout(()=>{try{vfV.muted=false}catch(e){};vfUI()},500);
+  }).catch(vfPlayDead);
+}
+function vfPlayDead(){
+  vfStarting=false;
+  vfs.classList.remove('loading');vfs.classList.add('waiting');vfUI();
+  vfSay('播放失败，点画面再试或刷新页面');
+}
 function vfTryPlay(){
+  if(vfStarting)return;
+  vfStarting=true;
   vfV.muted=false;vfUI();
+  vfs.classList.add('loading');
+  // 4 秒还没动静就允许再次点击，避免卡住状态
+  setTimeout(()=>{if(vfV.paused)vfStarting=false},4000);
   const p=vfV.play();
-  if(p&&p.catch)p.catch(()=>{vfs.classList.add('waiting');vfUI()});
+  if(!p||!p.then){vfStarting=false;vfs.classList.remove('loading');return}
+  p.then(()=>{vfStarting=false;vfs.classList.remove('loading')}).catch(vfPlayFail);
 }
 
 function traceFinish(){
@@ -728,15 +756,33 @@ function closeTrace(){
 vfV.addEventListener('loadedmetadata',vfUI);
 vfV.addEventListener('timeupdate',vfUI);
 vfV.addEventListener('play',()=>{vfs.classList.remove('waiting');vfUI();vfShowUI()});
+vfV.addEventListener('playing',()=>{vfs.classList.remove('loading');vfUI()});
+vfV.addEventListener('waiting',()=>vfs.classList.add('loading'));
+vfV.addEventListener('stalled',()=>vfs.classList.add('loading'));
+vfV.addEventListener('canplay',()=>vfs.classList.remove('loading'));
 vfV.addEventListener('pause',vfUI);
 vfV.addEventListener('ended',()=>{vfs.classList.add('ended');vfUI();traceFinish()});
 vfV.addEventListener('error',()=>{closeTrace();traceFinish();toast('视频加载失败，可继续开箱')});
 
 vfV.addEventListener('click',()=>{
   if(vfs.classList.contains('ended'))return;
+  if(vfs.classList.contains('waiting'))return;
   vfs.classList.contains('hideui')?vfShowUI():vfs.classList.add('hideui');
 });
-$('#vfsBig').onclick=()=>{vfs.classList.remove('waiting');vfTryPlay()};
+/* 播放触发：iOS 对 click 触发媒体播放时好时坏，touchstart + click 双绑，且全屏任意位置可点 */
+function vfKick(e){
+  if(e&&e.cancelable)e.preventDefault();
+  vfs.classList.remove('waiting');
+  vfTryPlay();
+}
+const bigBtn=$('#vfsBig');
+bigBtn.addEventListener('touchstart',vfKick,{passive:false});
+bigBtn.addEventListener('click',vfKick);
+vfs.addEventListener('click',e=>{
+  if(!vfs.classList.contains('waiting'))return;
+  if(e.target.closest('.vfs-top')||e.target.closest('.vfs-ctrl')||e.target.closest('.vfs-end'))return;
+  vfKick(e);
+});
 $('#vfsPlayBtn').onclick=()=>{vfV.paused?vfTryPlay():vfV.pause();vfShowUI()};
 $('#vfsMuteBtn').onclick=()=>{vfV.muted=!vfV.muted;vfUI();vfSay(vfV.muted?'已关闭声音':'已开启声音');vfShowUI()};
 $('#vfsFsBtn').onclick=()=>{
