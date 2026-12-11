@@ -165,6 +165,10 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 .vp-menu.show{display:flex}
 .vp-menu button{padding:7px 18px;font-size:13px;border-radius:8px}
 .vp-menu button.on{color:var(--cyan);background:rgba(47,139,255,.2);font-weight:700}
+.vp-load{position:absolute;inset:0;z-index:2;display:none;align-items:center;justify-content:center;flex-direction:column;gap:8px;
+  background:rgba(2,8,24,.45);color:#d8ecff;font-size:12px;letter-spacing:1px;pointer-events:none}
+.vp.loading .vp-load{display:flex}
+.vp-load i{width:28px;height:28px;border-radius:50%;border:2px solid rgba(63,208,255,.3);border-top-color:#3fd0ff;animation:rot 1s linear infinite}
 .vp-muted-tip{position:absolute;left:12px;top:12px;z-index:5;font-size:11px;padding:3px 8px;border-radius:10px;background:rgba(0,0,0,.45);color:#cfe0f8;display:none}
 .vp.muted .vp-muted-tip{display:block}
 .vp.fake-fs{position:fixed!important;inset:0;z-index:9999;border-radius:0;aspect-ratio:auto;background:#000}
@@ -347,7 +351,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
   <section class="page active" id="pTrace">
     <div class="trace-stage">
       <div class="trace-badge">数字档案<b>DN-2612</b>· 产地溯源</div>
-      <div class="vp" id="vpTrace" data-src="trace.mp4" data-sim="10" data-label="溯源视频"></div>
+      <div class="vp" id="vpTrace" data-src="trace.mp4" data-poster="trace-poster.jpg" data-sim="10" data-label="溯源视频"></div>
     </div>
     <div class="chips" id="chips">
       <span class="chip">产地核验</span><span class="chip">果园实拍</span><span class="chip">采摘记录</span><span class="chip">分选包装</span><span class="chip">冷链直发</span>
@@ -465,7 +469,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 
   <div class="mask" id="mPromo"><div class="modal">
     <button class="x" data-close>×</button><h3>了解亚满实业</h3>
-    <div class="vp wide" id="vpPromo" data-src="intro.mp4" data-sim="6" data-label="公司介绍片"></div>
+    <div class="vp wide" id="vpPromo" data-src="intro.mp4" data-poster="intro-poster.jpg" data-sim="6" data-label="公司介绍片"></div>
     <p style="font-size:12px;color:var(--sub);text-align:center;margin-top:10px" id="promoTip">完整观看公司介绍片（约 2 分钟）即可完成任务 1</p>
   </div></div>
 
@@ -568,10 +572,11 @@ class VPlayer{
     this.el=el;this.onEnd=onEnd;this.onProgress=onProgress;
     this.src=el.dataset.src;this.simDur=+el.dataset.sim||8;this.rate=1;this.muted=false;this.t=0;this.playing=false;
     el.innerHTML=`
-      <video playsinline webkit-playsinline x5-playsinline preload="metadata"></video>
+      <video playsinline webkit-playsinline x5-playsinline preload="metadata"${el.dataset.poster?` poster="${el.dataset.poster}"`:''}></video>
       <div class="vp-ph"><div class="ic">${IC.play.replace('<svg','<svg style="width:24px;fill:#8fb2e6"')}</div>
         <div>${el.dataset.label||'视频'} · 位置待补充</div><small>演示模式：点击播放将模拟 ${this.simDur}s 播放进度</small></div>
       <div class="vp-sim">播放中…</div>
+      <div class="vp-load"><i></i><span>加载中…</span></div>
       <span class="vp-muted-tip">🔇 已静音 · 点击右下角开启声音</span>
       <button class="vp-big">${IC.play.replace('<svg','<svg style="width:30px;fill:#fff"')}</button>
       <div class="vp-menu">${RATES.map(r=>`<button data-r="${r}" class="${r===1?'on':''}">${r}x</button>`).join('')}</div>
@@ -593,6 +598,10 @@ class VPlayer{
     q('.vp-menu').onclick=e=>{const r=e.target.dataset.r;if(r){this.setRate(+r);q('.vp-menu').classList.remove('show')}};
     q('.vp-fs').onclick=()=>this.toggleFs();
     q('.vp-prog').onclick=e=>{const r=e.currentTarget.getBoundingClientRect();this.seek((e.clientX-r.left)/r.width)};
+    this.v.addEventListener('loadstart',()=>el.classList.add('loading'));
+    this.v.addEventListener('waiting',()=>el.classList.add('loading'));
+    this.v.addEventListener('playing',()=>el.classList.remove('loading'));
+    this.v.addEventListener('canplay',()=>el.classList.remove('loading'));
     this.v.addEventListener('timeupdate',()=>this.render());
     this.v.addEventListener('ended',()=>this.ended());
     this.v.addEventListener('play',()=>this.setPlaying(true));
@@ -672,6 +681,7 @@ function go(id,push=true){
   $('#backBtn').classList.toggle('show',history_.length>1&&history_[history_.length-2]!=='pTrace');
   if(id!=='pTrace'){closeTrace();vTrace.pause()}
   if(id==='pTrace')openTrace();
+  if(id==='pBox')prefetchPromo();
   $('#'+id).scrollTop=0;
 }
 $('#backBtn').onclick=()=>{if(history_.length>1){history_.pop();go(history_[history_.length-1],false)}};
@@ -680,6 +690,11 @@ document.addEventListener('click',e=>{
   const o=e.target.closest('[data-open]');if(o)openM(o.dataset.open);
   if(e.target.closest('[data-close]')||e.target.classList.contains('mask'))closeM(e.target.closest('.mask'));
 });
+let promoPreloaded=false;
+function prefetchPromo(){
+  if(promoPreloaded)return;promoPreloaded=true;
+  try{vPromo.v.preload='auto';vPromo.v.load()}catch(e){}
+}
 function openM(id){$('#'+id).classList.add('show');if(id==='mLogi')renderLogi();if(id==='mPromo')vPromo.play()}
 function closeM(m){if(!m)return;m.classList.remove('show');if(m.id==='mPromo')vPromo.pause()}
 
